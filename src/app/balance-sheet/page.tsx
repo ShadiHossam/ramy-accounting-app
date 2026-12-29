@@ -11,18 +11,22 @@ import { BalanceSheetLine, BalanceSheetSection } from '@/lib/types'
 
 export default function BalanceSheetPage() {
   const router = useRouter()
-  const { entries, accounts } = useFinancialStore()
+  const { entries, accounts, period } = useFinancialStore()
 
-  // The balance sheet is always "as of" the latest transaction date in the ledger — every
-  // account's running balance up to that date, computed live, never stored/pre-aggregated.
-  const latestDate = useMemo(() => {
+  // A balance sheet is a position at a point in time, so only the END of the selected period
+  // matters: every account's running balance (opening balance included) up to that date. Capped at
+  // the latest transaction so the page never claims a date the ledger doesn't reach yet.
+  const asOfDate = useMemo(() => {
     if (entries.length === 0) return null
-    return entries.reduce((max, e) => e.entryDate > max ? e.entryDate : max, entries[0].entryDate)
-  }, [entries])
+    const latest = entries.reduce((max, e) => e.entryDate > max ? e.entryDate : max, entries[0].entryDate)
+    return period.endDate < latest ? period.endDate : latest
+  }, [entries, period])
+
+  const hasEntries = useMemo(() => asOfDate !== null && entries.some(e => e.entryDate <= asOfDate), [entries, asOfDate])
 
   const lines = useMemo(() =>
-    latestDate ? calcBalanceSheet(entries, accounts, latestDate) : [],
-    [entries, accounts, latestDate]
+    asOfDate ? calcBalanceSheet(entries, accounts, asOfDate) : [],
+    [entries, accounts, asOfDate]
   )
 
   const bySection = (section: BalanceSheetSection) => lines.filter(l => l.section === section)
@@ -56,11 +60,23 @@ export default function BalanceSheetPage() {
     )
   }
 
+  if (!hasEntries) {
+    return (
+      <AppShell title="الميزانية العمومية">
+        <div className="flex flex-col items-center justify-center h-96 text-gray-400 bg-white rounded-xl border border-gray-100">
+          <AlertCircle className="w-16 h-16 mb-4 opacity-50" />
+          <p className="text-xl font-medium mb-2">لا توجد قيود حتى {asOfDate!.toLocaleDateString('ar-EG')}</p>
+          <p className="text-sm">اختر فترة تنتهي في تاريخ أحدث</p>
+        </div>
+      </AppShell>
+    )
+  }
+
   return (
     <AppShell title="الميزانية العمومية">
       <div className="space-y-4">
         <div className="bg-white rounded-xl border border-gray-100 px-5 py-3 flex items-center justify-between">
-          <p className="text-gray-500 text-sm">كما في {new Date(latestDate!).toLocaleDateString('ar-EG')}</p>
+          <p className="text-gray-500 text-sm">كما في {asOfDate!.toLocaleDateString('ar-EG')} — الأرصدة التراكمية حتى نهاية الفترة المختارة</p>
           <button onClick={() => window.print()} className="flex items-center gap-2 bg-gray-100 hover:bg-gray-200 px-4 py-2 rounded-lg text-sm font-medium transition-colors">
             <Printer className="w-4 h-4" /> طباعة الميزانية
           </button>

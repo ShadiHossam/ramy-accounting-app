@@ -9,17 +9,29 @@ export async function exportToPdf(elementId: string, filename: string) {
   const element = document.getElementById(elementId)
   if (!element) return
 
-  const html2canvas = (await import('html2canvas')).default
+  const html2canvas = (await import('html2canvas-pro')).default
   const { jsPDF } = await import('jspdf')
 
+  // Wide tables scroll sideways on screen; in the PDF copy they're laid out at full width instead,
+  // otherwise the months scrolled out of view would be cut off.
+  const scrollers = Array.from(element.querySelectorAll<HTMLElement>('.overflow-x-auto'))
+  const extraWidth = Math.max(0, ...scrollers.map(s => s.scrollWidth - s.clientWidth))
+
   const canvas = await html2canvas(element, {
+    windowWidth: document.documentElement.clientWidth + extraWidth,
+    onclone: (_doc, clone) => {
+      if (extraWidth === 0) return
+      clone.style.width = `${element.offsetWidth + extraWidth}px`
+      clone.querySelectorAll<HTMLElement>('.overflow-x-auto').forEach(s => { s.style.overflow = 'visible' })
+      clone.querySelectorAll<HTMLElement>('.sticky').forEach(s => { s.style.position = 'static' })
+    },
     scale: 2,
     useCORS: true,
     backgroundColor: '#ffffff',
     logging: false,
   })
 
-  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  const pdf = new jsPDF({ orientation: extraWidth > 0 ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' })
 
   const pageWidth = pdf.internal.pageSize.getWidth()
   const pageHeight = pdf.internal.pageSize.getHeight()

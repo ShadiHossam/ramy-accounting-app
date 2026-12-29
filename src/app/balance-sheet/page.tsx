@@ -1,12 +1,14 @@
 'use client'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import AppShell from '@/components/layout/AppShell'
 import { useFinancialStore } from '@/store/financial-store'
-import { formatCurrency, calcBalanceSheet } from '@/lib/financial-engine'
+import { formatCurrency, calcBalanceSheet, calcBalanceSheetByDates, monthColumns } from '@/lib/financial-engine'
 import { Printer, AlertCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import CodeBadge from '@/components/ui/CodeBadge'
+import MonthlyStatementTable, { StatementRow } from '@/components/ui/MonthlyStatementTable'
+import StatementViewToggle, { StatementView } from '@/components/ui/StatementViewToggle'
 import { BalanceSheetLine, BalanceSheetSection } from '@/lib/types'
 
 export default function BalanceSheetPage() {
@@ -28,6 +30,39 @@ export default function BalanceSheetPage() {
     asOfDate ? calcBalanceSheet(entries, accounts, asOfDate) : [],
     [entries, accounts, asOfDate]
   )
+
+  const [view, setView] = useState<StatementView>('monthly')
+
+  // One column per month-end inside the period (from the first month that has entries): the full
+  // position at 31/8, 30/9, ... — the last column is asOfDate, same figures as the single view.
+  const { columns, rows, unbalanced } = useMemo(() => {
+    if (!asOfDate || !hasEntries) return { columns: [], rows: [] as StatementRow[], unbalanced: [] as string[] }
+    const first = entries.reduce((min, e) => e.entryDate < min ? e.entryDate : min, entries[0].entryDate)
+    const from = period.startDate > first ? period.startDate : first
+    const dates = monthColumns(from < asOfDate ? from : asOfDate, asOfDate).map(m => m.endDate)
+    const columns = dates.map(d => d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' }))
+    const data = calcBalanceSheetByDates(entries, accounts, dates)
+    const toRow = ({ line, amounts }: typeof data[number]): StatementRow => ({
+      key: line.id, label: line.label, code: line.code, values: amounts, indent: Math.max(line.depth - 1, 0),
+      kind: line.id.startsWith('root-') || line.id === 'combined-liab-equity' ? 'grand' : line.isTotal ? 'total' : 'line',
+    })
+    const combined = data.filter(r => r.line.id === 'combined-liab-equity')
+    const of = (section: BalanceSheetSection) => data.filter(r => r.line.section === section && !combined.includes(r)).map(toRow)
+    const rows: StatementRow[] = [
+      { key: 'h-assets', label: 'الأصول', kind: 'heading', values: [] },
+      ...of('assets'),
+      { key: 'h-liab', label: 'الالتزامات وحقوق الملكية', kind: 'heading', values: [] },
+      ...of('liabilities'), ...of('equity'), ...combined.map(toRow),
+    ]
+    const assets = data.find(r => r.line.section === 'assets' && r.line.id.startsWith('root-'))
+    const unbalanced = assets && combined[0]
+      ? dates.flatMap((_, i) => {
+          const diff = Math.abs(assets.amounts[i] - combined[0].amounts[i])
+          return diff > 1 ? [`${columns[i]}: ${formatCurrency(diff)}`] : []
+        })
+      : []
+    return { columns, rows, unbalanced }
+  }, [entries, accounts, period, asOfDate, hasEntries])
 
   const bySection = (section: BalanceSheetSection) => lines.filter(l => l.section === section)
 
@@ -75,12 +110,34 @@ export default function BalanceSheetPage() {
   return (
     <AppShell title="الميزانية العمومية">
       <div className="space-y-4">
-        <div className="bg-white rounded-xl border border-gray-100 px-5 py-3 flex items-center justify-between">
+        <div className="bg-white rounded-xl border border-gray-100 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
           <p className="text-gray-500 text-sm">كما في {asOfDate!.toLocaleDateString('ar-EG')} — الأرصدة التراكمية حتى نهاية الفترة المختارة</p>
-          <button onClick={() => window.print()} className="flex items-center gap-2 bg-gray-100 hover:bg-gray-200 px-4 py-2 rounded-lg text-sm font-medium transition-colors">
-            <Printer className="w-4 h-4" /> طباعة الميزانية
-          </button>
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <StatementViewToggle view={view} onChange={setView} singleLabel="نهاية الفترة فقط" />
+            <button onClick={() => window.print()} className="flex items-center gap-2 bg-gray-100 hover:bg-gray-200 px-4 py-2 rounded-lg text-sm font-medium transition-colors">
+              <Printer className="w-4 h-4" /> طباعة الميزانية
+            </button>
+          </div>
         </div>
+
+        {view === 'monthly' ? (
+          <div className="bg-white rounded-xl border border-gray-100 p-6">
+            {columns.length === 1 && (
+              <p className="text-xs text-gray-500 mb-2 print:hidden">الفترة المختارة فيها شهر واحد — اختر سنة أو كل الفترات لعرض الشهور جنب بعضها</p>
+            )}
+            <MonthlyStatementTable labelHeader="المبالغ بالجنيه" columns={columns} rows={rows} />
+            {unbalanced.length > 0 ? (
+              <div className="mt-4 bg-red-50 border border-red-200 rounded-lg p-3 text-red-600 text-sm font-medium">
+                <p>فرق الميزانية — البيانات في الملف الأصلي غير متوازنة:</p>
+                {unbalanced.map(u => <p key={u}>{u}</p>)}
+              </div>
+            ) : (
+              <div className="mt-4 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                <p className="text-emerald-600 text-sm font-medium">✓ الميزانية متوازنة في كل الشهور</p>
+              </div>
+            )}
+          </div>
+        ) : (
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Assets */}
@@ -114,6 +171,7 @@ export default function BalanceSheetPage() {
             )}
           </div>
         </div>
+        )}
       </div>
     </AppShell>
   )

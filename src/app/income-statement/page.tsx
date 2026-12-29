@@ -1,13 +1,15 @@
 'use client'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import AppShell from '@/components/layout/AppShell'
 import { useFinancialStore } from '@/store/financial-store'
-import { calcSummary, calcMonthlyData, calcRevenueBySource, calcExpensesByCategory, filterByPeriod, formatCurrency } from '@/lib/financial-engine'
+import { calcSummary, calcMonthlyData, calcRevenueBySource, calcExpensesByCategory, calcAccountsByMonth, monthColumns, filterByPeriod, formatCurrency } from '@/lib/financial-engine'
 import { Printer, TrendingUp, TrendingDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import WaterfallChart from '@/components/charts/WaterfallChart'
 import ExportButton from '@/components/ui/ExportButton'
 import CodeBadge from '@/components/ui/CodeBadge'
+import MonthlyStatementTable, { StatementRow } from '@/components/ui/MonthlyStatementTable'
+import StatementViewToggle, { StatementView } from '@/components/ui/StatementViewToggle'
 
 export default function IncomeStatementPage() {
   const { entries, period } = useFinancialStore()
@@ -16,6 +18,38 @@ export default function IncomeStatementPage() {
   const monthly = useMemo(() => calcMonthlyData(filtered), [filtered])
   const revSources = useMemo(() => calcRevenueBySource(filtered), [filtered])
   const expCats = useMemo(() => calcExpensesByCategory(filtered), [filtered])
+
+  const [view, setView] = useState<StatementView>('monthly')
+
+  // Columns run from the first to the last month with revenue/expense activity inside the period.
+  const { months, rows } = useMemo(() => {
+    const pl = filtered.filter(e => e.accountType === 'إيرادات' || e.accountType === 'مصروفات')
+    if (pl.length === 0) return { months: [], rows: [] as StatementRow[] }
+    const dates = pl.map(e => e.entryDate)
+    const months = monthColumns(
+      dates.reduce((a, b) => b < a ? b : a),
+      dates.reduce((a, b) => b > a ? b : a),
+    )
+    const keys = months.map(m => m.key)
+    const rev = calcAccountsByMonth(pl, 'إيرادات', keys)
+    const exp = calcAccountsByMonth(pl, 'مصروفات', keys)
+    const sum = (list: typeof rev) => [...keys.map((_, i) => list.reduce((t, r) => t + r.amounts[i], 0)), list.reduce((t, r) => t + r.total, 0)]
+    const revTotals = sum(rev)
+    const expTotals = sum(exp)
+    const net = revTotals.map((r, i) => r - expTotals[i])
+    const rows: StatementRow[] = [
+      { key: 'rev', label: 'الإيرادات', kind: 'heading', values: [] },
+      ...rev.map(r => ({ key: `r-${r.name}`, label: r.name, code: r.code, values: [...r.amounts, r.total], tone: 'income' as const })),
+      { key: 'rev-total', label: 'إجمالي الإيرادات', kind: 'total', values: revTotals, tone: 'income' },
+      { key: 'exp', label: 'المصروفات', kind: 'heading', values: [] },
+      ...exp.map(r => ({ key: `e-${r.name}`, label: r.name, code: r.code, values: [...r.amounts, r.total], tone: 'expense' as const })),
+      { key: 'exp-total', label: 'إجمالي المصروفات', kind: 'total', values: expTotals, tone: 'expense' },
+      { key: 'net', label: 'صافي الربح', kind: 'grand', values: net, tone: 'income' },
+      { key: 'margin', label: 'هامش صافي الربح', values: net.map((n, i) => revTotals[i] > 0 ? n / revTotals[i] * 100 : null), format: n => `${n.toFixed(1)}%` },
+    ]
+    return { months, rows }
+  }, [filtered])
+  const monthHeaders = useMemo(() => [...months.map(m => m.label), 'الإجمالي'], [months])
 
   const waterfallSteps = useMemo(() => [
     { label: 'الإيرادات', value: s.totalRevenue, type: 'start' as const },
@@ -42,6 +76,16 @@ export default function IncomeStatementPage() {
       ] as (string | number | null)[][]
     },
     {
+      name: 'شهر جنب شهر',
+      data: [
+        ['الحساب', ...monthHeaders],
+        ...rows.map(r => [
+          r.code ? `${r.code} - ${r.label}` : r.label,
+          ...r.values.map(v => v !== null && r.format ? r.format(v) : v),
+        ]),
+      ] as (string | number | null)[][]
+    },
+    {
       name: 'التوزيع الشهري',
       data: [
         ['الشهر', 'الإيرادات', 'المصروفات', 'صافي الربح'],
@@ -49,18 +93,19 @@ export default function IncomeStatementPage() {
         ['الإجمالي', s.totalRevenue, s.totalExpenses, s.netProfit],
       ] as (string | number | null)[][]
     },
-  ], [revSources, expCats, monthly, s, period.label])
+  ], [revSources, expCats, monthly, s, period.label, monthHeaders, rows])
 
   return (
     <AppShell title="قائمة الدخل (أرباح وخسائر)">
       <div className="space-y-6">
         <div id="income-statement-export" className="bg-white rounded-xl border border-gray-100 p-6">
-          <div className="flex items-center justify-between mb-6 print:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6 print:hidden">
             <div>
               <h2 className="text-lg font-bold text-gray-900">قائمة الدخل</h2>
               <p className="text-gray-400 text-sm">{period.label} · {filtered.length.toLocaleString('ar-EG')} سطر قيد</p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatementViewToggle view={view} onChange={setView} singleLabel="إجمالي الفترة" />
               <button onClick={() => window.print()} className="flex items-center gap-2 bg-gray-100 hover:bg-gray-200 px-4 py-2 rounded-lg text-sm font-medium transition-colors">
                 <Printer className="w-4 h-4" /> طباعة
               </button>
@@ -68,6 +113,16 @@ export default function IncomeStatementPage() {
             </div>
           </div>
 
+          {view === 'monthly' ? (
+            <>
+              {months.length === 1 && (
+                <p className="text-xs text-gray-500 mb-2 print:hidden">الفترة المختارة فيها شهر واحد — اختر سنة أو كل الفترات لعرض الشهور جنب بعضها</p>
+              )}
+              {months.length > 0
+                ? <MonthlyStatementTable labelHeader="المبالغ بالجنيه" columns={monthHeaders} rows={rows} />
+                : <p className="text-sm text-gray-500 py-8 text-center">لا توجد إيرادات أو مصروفات في الفترة المختارة</p>}
+            </>
+          ) : <>
           {/* Revenue by account */}
           <div className="mb-6">
             <h3 className="text-sm font-bold text-gray-900 mb-2">الإيرادات</h3>
@@ -111,6 +166,7 @@ export default function IncomeStatementPage() {
             <span className="text-sm text-gray-500">هامش صافي الربح</span>
             <span className="text-sm text-gray-500">{s.netMargin.toFixed(1)}%</span>
           </div>
+          </>}
         </div>
 
         {/* Waterfall Chart */}

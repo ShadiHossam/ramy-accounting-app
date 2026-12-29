@@ -235,6 +235,57 @@ export function calcBalanceSheet(entries: JournalLine[], accounts: Account[], as
   return lines
 }
 
+// The balance sheet at several dates, lined up row by row. A "(رصيد مباشر)" line only exists on dates
+// where that parent account has its own balance, so rows are matched by id, and one that first shows
+// up at a later date is slotted in after the row that precedes it there.
+export function calcBalanceSheetByDates(entries: JournalLine[], accounts: Account[], dates: Date[]): { line: BalanceSheetLine; amounts: number[] }[] {
+  const rows: { line: BalanceSheetLine; amounts: number[] }[] = []
+  dates.forEach((date, i) => {
+    let prev = -1
+    for (const line of calcBalanceSheet(entries, accounts, date)) {
+      let at = rows.findIndex(r => r.line.id === line.id)
+      if (at === -1) {
+        at = prev + 1
+        rows.splice(at, 0, { line, amounts: dates.map(() => 0) })
+      }
+      rows[at].amounts[i] = line.amount
+      prev = at
+    }
+  })
+  return rows
+}
+
+export interface MonthColumn { key: string; label: string; endDate: Date }
+
+// Every calendar month from `from` to `to` (inclusive, no gaps). The last month ends at `to`.
+export function monthColumns(from: Date, to: Date): MonthColumn[] {
+  const cols: MonthColumn[] = []
+  for (let d = new Date(from.getFullYear(), from.getMonth(), 1); d <= to; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+    const end = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59)
+    cols.push({ key: monthKey(d), label: `${ARABIC_MONTHS[d.getMonth()]} ${d.getFullYear()}`, endDate: end < to ? end : to })
+  }
+  return cols
+}
+
+// Each revenue/expense account's movement per month (`months` = MonthColumn keys). Unlike byAccount,
+// an account that nets to zero over the whole period still shows if any single month moved.
+export function calcAccountsByMonth(entries: JournalLine[], type: AccountType, months: string[]): { name: string; code: number; amounts: number[]; total: number }[] {
+  const index = new Map(months.map((m, i) => [m, i]))
+  const map = new Map<string, { name: string; code: number; amounts: number[]; total: number }>()
+  for (const e of entries) {
+    const i = index.get(monthKey(e.entryDate))
+    if (e.accountType !== type || i === undefined) continue
+    const row = map.get(e.accountName) ?? { name: e.accountName, code: e.accountCode, amounts: months.map(() => 0), total: 0 }
+    const amount = netMovement(type, e.debit, e.credit)
+    row.amounts[i] += amount
+    row.total += amount
+    map.set(e.accountName, row)
+  }
+  return Array.from(map.values())
+    .filter(r => r.amounts.some(a => Math.abs(a) > 0.005))
+    .sort((a, b) => b.total - a.total)
+}
+
 export const OPENING_BALANCE_DOC_TYPE = 'رصيد افتتاحي'
 
 // The opening-balance entry only sets up starting balances — it is never a cash receipt/payment
@@ -361,11 +412,15 @@ export function calcIndirectCashFlow(
   }
 }
 
-export function formatCurrency(amount: number): string {
+export function formatNumber(amount: number): string {
   return new Intl.NumberFormat('ar-EG', {
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
-  }).format(amount) + ' ج.م'
+  }).format(amount)
+}
+
+export function formatCurrency(amount: number): string {
+  return formatNumber(amount) + ' ج.م'
 }
 
 export function buildFinancialContext(entries: JournalLine[], period: PeriodFilter): string {

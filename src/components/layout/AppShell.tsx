@@ -21,9 +21,9 @@ export default function AppShell({ children, title }: Props) {
   return (
     <div className="min-h-screen flex">
       <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} />
-      <div className="flex-1 lg:mr-64 flex flex-col min-h-screen">
+      <div className="flex-1 min-w-0 lg:mr-64 flex flex-col min-h-screen">
         <Header title={title} onMenuClick={() => setMenuOpen(true)} />
-        <main className="flex-1 p-4 sm:p-6 overflow-auto">
+        <main className="flex-1 p-4 sm:p-6 overflow-auto print:p-0 print:overflow-visible">
           {children}
         </main>
       </div>

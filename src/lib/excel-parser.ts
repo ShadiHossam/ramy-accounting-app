@@ -84,6 +84,17 @@ function asCode(v: unknown): number | null {
   return null
 }
 
+// An amount cell. Blank (or a lone dash) is 0; a number typed as text ("1,000", "١٬٠٠٠") is read as the
+// number it says. null = there is something in the cell that isn't a number, which callers must report.
+function asAmount(v: unknown): number | null {
+  if (isNum(v)) return v
+  const s = String(v ?? '')
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/٬/g, ',').replace(/٫/g, '.').replace(/[\s\u200e\u200f]/g, '')
+  if (s === '' || s === '-') return 0
+  return /^-?(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$/.test(s) ? Number(s.replace(/,/g, '')) : null
+}
+
 // The newer chart layout marks each row only as Group/Account (no أصول/خصوم column), so the
 // account's type comes from the root of its tree — by the root's own name, falling back to the
 // standard chart-of-accounts leading digit (1 أصول · 2 خصوم · 3 حقوق ملكية · 4 إيرادات · 5 مصروفات).
@@ -278,11 +289,18 @@ function parseJournal(ws: XLSX.WorkSheet, accountsByCode: Map<number, ParsedAcco
   const entries: ParsedJournalLine[] = []
   for (let i = headerIdx + 1; i < rows.length; i++) {
     const row = rows[i] as unknown[]
-    const entryNumber = row?.[col.entryNumber]
-    if (!isNum(entryNumber)) continue
-
-    const accountCode = row?.[col.accountCode]
-    if (!isNum(accountCode)) {
+    const entryNumber = asCode(row?.[col.entryNumber])
+    const accountCode = asCode(row?.[col.accountCode])
+    const debit = asAmount(row?.[col.debit])
+    const credit = asAmount(row?.[col.credit])
+    if (entryNumber === null) {
+      // Blank and total rows are skipped quietly, but a real posting without a رقم القيد is lost money.
+      if (accountCode !== null && accountsByCode.has(accountCode) && (debit || credit)) {
+        errors.push(`سطر ${i + 1} في "قيود اليومية": رقم القيد ناقص أو غير صالح (حساب ${accountCode}) — تم تجاهل السطر`)
+      }
+      continue
+    }
+    if (accountCode === null) {
       errors.push(`القيد رقم ${entryNumber}: كود حساب غير صالح — تم تجاهل السطر`)
       continue
     }
@@ -300,6 +318,10 @@ function parseJournal(ws: XLSX.WorkSheet, accountsByCode: Map<number, ParsedAcco
       continue
     }
 
+    if (debit === null || credit === null) {
+      errors.push(`القيد رقم ${entryNumber}: مبلغ غير رقمي "${row?.[debit === null ? col.debit : col.credit]}" (حساب ${accountCode}) — تم احتسابه صفراً`)
+    }
+
     entries.push({
       entryNumber,
       entryDate,
@@ -311,8 +333,8 @@ function parseJournal(ws: XLSX.WorkSheet, accountsByCode: Map<number, ParsedAcco
       accountName: account.name,
       accountType: account.type,
       costCenter: col.costCenter !== undefined ? String(row?.[col.costCenter] ?? '').trim() : '',
-      debit: isNum(row?.[col.debit]) ? (row[col.debit] as number) : 0,
-      credit: isNum(row?.[col.credit]) ? (row[col.credit] as number) : 0,
+      debit: debit ?? 0,
+      credit: credit ?? 0,
       approvalStatus: col.approvalStatus !== undefined ? String(row?.[col.approvalStatus] ?? '').trim() : '',
     })
   }
@@ -476,7 +498,8 @@ function parseOpeningBalanceTable(
     const code = asCode(row?.[codeCol])
     if (code === null) continue
     const name = nameCol !== undefined ? String(row?.[nameCol] ?? '').trim() : String(code)
-    const amount = row?.[amountCol]
+    const amount = asAmount(row?.[amountCol])
+    if (amount === null) errors.push(`رصيد افتتاحي غير رقمي "${row?.[amountCol]}" للحساب ${code} — تم تجاهله`)
     const isGroup = typeCol !== undefined && /^group$/i.test(String(row?.[typeCol] ?? '').trim())
 
     if (isGroup) {

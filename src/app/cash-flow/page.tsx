@@ -54,7 +54,7 @@ export default function CashFlowPage() {
   const closingBalance = openingBalance + netChange
 
   const monthly = useMemo(() => {
-    const keys = new Set(cashInPeriod.map(e => `${e.entryDate.getFullYear()}-${e.entryDate.getMonth() + 1}`))
+    const keys = new Set(cashInPeriod.map(e => `${e.entryDate.getFullYear()}-${String(e.entryDate.getMonth() + 1).padStart(2, '0')}`))
     const ARABIC_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']
     return Array.from(keys).map(key => {
       const [y, m] = key.split('-').map(Number)

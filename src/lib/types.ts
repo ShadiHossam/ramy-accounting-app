@@ -128,4 +128,5 @@ export interface SmartInsights {
   suggestions: string[]
   opportunities: string[]
   generatedAt: Date
+  forPeriod: string // label of the period the report was generated for
 }

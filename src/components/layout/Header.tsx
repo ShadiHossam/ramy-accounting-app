@@ -32,8 +32,10 @@ export default function Header({ title, onMenuClick }: Props) {
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
+  const customValid = !!customStart && !!customEnd && customStart <= customEnd
+
   const applyCustom = () => {
-    if (customStart && customEnd) {
+    if (customValid) {
       const start = parseLocalDateInput(customStart)
       const end = parseLocalDateInput(customEnd)
       end.setHours(23, 59, 59)
@@ -126,8 +128,9 @@ export default function Header({ title, onMenuClick }: Props) {
                   className="w-full border border-gray-200 rounded-lg px-3 py-1.5 text-sm" />
                 <input type="date" value={customEnd} onChange={e => setCustomEnd(e.target.value)}
                   className="w-full border border-gray-200 rounded-lg px-3 py-1.5 text-sm" />
-                <button onClick={applyCustom}
-                  className="w-full bg-emerald-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-emerald-700 transition-colors">
+                {customStart && customEnd && !customValid && <p className="text-xs text-red-600 px-1">تاريخ البداية بعد تاريخ النهاية</p>}
+                <button onClick={applyCustom} disabled={!customValid}
+                  className="w-full disabled:bg-gray-300 bg-emerald-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-emerald-700 transition-colors">
                   تطبيق
                 </button>
               </div>

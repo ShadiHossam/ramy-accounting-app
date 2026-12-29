@@ -99,8 +99,10 @@ export default function UploadPage() {
 
       // A separately attached opening file wins; otherwise a "قائمة المركز المالى" sheet inside the
       // journal workbook itself is used as the opening balance (one-workbook upload).
-      // Reset below if the sheet yields no lines, so a broken sheet never wipes the stored opening balance.
-      let openingFromJournal = !openingSource && !!journal.hasOpeningSheet
+      const openingFromJournal = !openingSource && !!journal.hasOpeningSheet
+
+      // Set only once the opening sheet actually yields lines, so a broken one never wipes the stored balance.
+      let replaceOpeningBalance = false
 
       if (openingSource || openingFromJournal) {
         let openingInput: File
@@ -121,7 +123,7 @@ export default function UploadPage() {
         // on top of them, exactly like they would in the physical books.
         entries = [...opening.openingLines, ...entries]
         allErrors = [...allErrors, ...opening.errors]
-        if (openingFromJournal && opening.openingLines.length === 0) openingFromJournal = false
+        replaceOpeningBalance = opening.openingLines.length > 0
       }
 
       setMessage('جاري حفظ البيانات في قاعدة البيانات...')
@@ -134,7 +136,7 @@ export default function UploadPage() {
           entries: entries.map(e => ({ ...e, entryDate: e.entryDate.toISOString(), postingDate: e.postingDate.toISOString() })),
           // Only a freshly-attached opening balance file should evict the previously stored one —
           // a journal-only re-upload must leave it in place.
-          replaceOpeningBalance: !!openingSource || openingFromJournal,
+          replaceOpeningBalance,
         }),
       })
 

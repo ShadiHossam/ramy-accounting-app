@@ -39,10 +39,10 @@ export default function IncomeStatementPage() {
     const net = revTotals.map((r, i) => r - expTotals[i])
     const rows: StatementRow[] = [
       { key: 'rev', label: 'الإيرادات', kind: 'heading', values: [] },
-      ...rev.map(r => ({ key: `r-${r.name}`, label: r.name, code: r.code, values: [...r.amounts, r.total], tone: 'income' as const })),
+      ...rev.map(r => ({ key: `r-${r.code}`, label: r.name, code: r.code, values: [...r.amounts, r.total], tone: 'income' as const })),
       { key: 'rev-total', label: 'إجمالي الإيرادات', kind: 'total', values: revTotals, tone: 'income' },
       { key: 'exp', label: 'المصروفات', kind: 'heading', values: [] },
-      ...exp.map(r => ({ key: `e-${r.name}`, label: r.name, code: r.code, values: [...r.amounts, r.total], tone: 'expense' as const })),
+      ...exp.map(r => ({ key: `e-${r.code}`, label: r.name, code: r.code, values: [...r.amounts, r.total], tone: 'expense' as const })),
       { key: 'exp-total', label: 'إجمالي المصروفات', kind: 'total', values: expTotals, tone: 'expense' },
       { key: 'net', label: 'صافي الربح', kind: 'grand', values: net, tone: 'income' },
       { key: 'margin', label: 'هامش صافي الربح', values: net.map((n, i) => revTotals[i] > 0 ? n / revTotals[i] * 100 : null), format: n => `${n.toFixed(1)}%` },

@@ -21,9 +21,13 @@ export default function AnalysisPage() {
   const monthly = useMemo(() => calcMonthlyData(filtered), [filtered])
   const expByAccount = useMemo(() => calcExpensesByCategory(filtered), [filtered])
 
-  const years = getAvailableYears(entries)
-  const [year1, setYear1] = useState<number>(years[0] ?? new Date().getFullYear())
-  const [year2, setYear2] = useState<number>(years[1] ?? new Date().getFullYear() - 1)
+  const years = useMemo(() => getAvailableYears(entries), [entries])
+  // The ledger loads after the first render, so the defaults are derived rather than stored in state.
+  const [pickedYear1, setYear1] = useState<number | null>(null)
+  const [pickedYear2, setYear2] = useState<number | null>(null)
+  const year1 = pickedYear1 ?? years[0] ?? new Date().getFullYear()
+  const year2 = pickedYear2 ?? years[1] ?? year1 - 1
+  const yearOptions = Array.from(new Set([...years, year1, year2])).sort((a, b) => b - a)
 
   const data1 = useMemo(() => calcMonthlyData(filterByPeriod(entries, yearPeriod(year1))), [entries, year1])
   const data2 = useMemo(() => calcMonthlyData(filterByPeriod(entries, yearPeriod(year2))), [entries, year2])
@@ -82,7 +86,7 @@ export default function AnalysisPage() {
       name: 'التحليل الأفقي',
       data: [
         ['الشهر', `إيرادات ${year1}`, `إيرادات ${year2}`, 'التغيير %', `ربح ${year1}`, `ربح ${year2}`, 'التغيير %'],
-        ...horizontal.map(r => [r.label, r.currentRevenue, r.prevRevenue, `${r.revenueChangePct.toFixed(1)}%`, r.currentNetProfit, r.prevNetProfit, `${r.netProfitChangePct.toFixed(1)}%`]),
+        ...horizontal.map(r => [r.label, r.currentRevenue, r.prevRevenue, r.revenueChangePct === null ? '-' : `${r.revenueChangePct.toFixed(1)}%`, r.currentNetProfit, r.prevNetProfit, r.netProfitChangePct === null ? '-' : `${r.netProfitChangePct.toFixed(1)}%`]),
       ] as (string | number | null)[][]
     }]
     return [{
@@ -239,11 +243,11 @@ export default function AnalysisPage() {
             <div className="bg-white rounded-xl border border-gray-100 p-5 flex items-center gap-4">
               <p className="text-gray-600 text-sm font-medium">مقارنة بين:</p>
               <select value={year1} onChange={e => setYear1(Number(e.target.value))} className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm">
-                {years.map(y => <option key={y} value={y}>{y}</option>)}
+                {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
               </select>
               <span className="text-gray-400">و</span>
               <select value={year2} onChange={e => setYear2(Number(e.target.value))} className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm">
-                {years.map(y => <option key={y} value={y}>{y}</option>)}
+                {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
               </select>
             </div>
 
@@ -284,16 +288,12 @@ export default function AnalysisPage() {
                       <td className="py-2 text-left text-emerald-600">{formatCurrency(r.currentRevenue)}</td>
                       <td className="py-2 text-left text-gray-500">{formatCurrency(r.prevRevenue)}</td>
                       <td className="py-2 text-left">
-                        <span className={cn('text-xs font-medium px-2 py-0.5 rounded-full', r.revenueChangePct >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600')}>
-                          {r.revenueChangePct >= 0 ? '+' : ''}{r.revenueChangePct.toFixed(1)}%
-                        </span>
+                        <ChangeBadge pct={r.revenueChangePct} />
                       </td>
                       <td className="py-2 text-left font-medium">{formatCurrency(r.currentNetProfit)}</td>
                       <td className="py-2 text-left text-gray-500">{formatCurrency(r.prevNetProfit)}</td>
                       <td className="py-2 text-left">
-                        <span className={cn('text-xs font-medium px-2 py-0.5 rounded-full', r.netProfitChangePct >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600')}>
-                          {r.netProfitChangePct >= 0 ? '+' : ''}{r.netProfitChangePct.toFixed(1)}%
-                        </span>
+                        <ChangeBadge pct={r.netProfitChangePct} />
                       </td>
                     </tr>
                   ))}
@@ -385,5 +385,15 @@ export default function AnalysisPage() {
         </div>{/* end analysis-export-area */}
       </div>
     </AppShell>
+  )
+}
+
+// null = no figure to compare against (the other year had nothing that month) — not a 0% change.
+function ChangeBadge({ pct }: { pct: number | null }) {
+  if (pct === null) return <span className="text-xs text-gray-400">—</span>
+  return (
+    <span className={cn('text-xs font-medium px-2 py-0.5 rounded-full', pct >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600')}>
+      {pct >= 0 ? '+' : ''}{pct.toFixed(1)}%
+    </span>
   )
 }

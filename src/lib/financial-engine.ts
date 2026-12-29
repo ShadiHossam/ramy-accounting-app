@@ -60,21 +60,22 @@ export function calcSummary(entries: JournalLine[]): FinancialSummary {
   return { totalRevenue, totalExpenses, netProfit, netMargin }
 }
 
-// Groups by the account's own literal name from دليل الحسابات — never an invented bucket.
+// One row per account (by code — two accounts can share a name like "أخرى"), labelled with its own
+// literal name from دليل الحسابات — never an invented bucket.
 function byAccount(entries: JournalLine[], type: AccountType): CategoryBreakdown[] {
   const relevant = entries.filter(e => e.accountType === type)
-  const map = new Map<string, { amount: number; count: number; code: number }>()
+  const map = new Map<number, { amount: number; count: number; name: string }>()
   for (const e of relevant) {
-    const cur = map.get(e.accountName) ?? { amount: 0, count: 0, code: e.accountCode }
+    const cur = map.get(e.accountCode) ?? { amount: 0, count: 0, name: e.accountName }
     cur.amount += netMovement(type, e.debit, e.credit)
     cur.count += 1
-    map.set(e.accountName, cur)
+    map.set(e.accountCode, cur)
   }
   const total = Array.from(map.values()).reduce((s, v) => s + v.amount, 0)
 
   return Array.from(map.entries())
     .filter(([, v]) => v.amount !== 0)
-    .map(([name, v]) => ({ name, code: v.code, amount: v.amount, percentage: total > 0 ? (v.amount / total) * 100 : 0, count: v.count }))
+    .map(([code, v]) => ({ name: v.name, code, amount: v.amount, percentage: total > 0 ? (v.amount / total) * 100 : 0, count: v.count }))
     .sort((a, b) => b.amount - a.amount)
 }
 
@@ -126,26 +127,31 @@ export function calcParetoAnalysis(items: CategoryBreakdown[]): CategoryBreakdow
 export function calcHorizontalAnalysis(
   current: MonthlyData[],
   previous: MonthlyData[]
-): Array<{ label: string; currentRevenue: number; prevRevenue: number; revenueChange: number; revenueChangePct: number; currentExpenses: number; prevExpenses: number; expensesChange: number; currentNetProfit: number; prevNetProfit: number; netProfitChange: number; netProfitChangePct: number }> {
+): Array<{ label: string; currentRevenue: number; prevRevenue: number; revenueChange: number; revenueChangePct: number | null; currentExpenses: number; prevExpenses: number; expensesChange: number; currentNetProfit: number; prevNetProfit: number; netProfitChange: number; netProfitChangePct: number | null }> {
   const prevMap = new Map(previous.map(m => [m.month.slice(5), m]))
-  return current.map(m => {
+  // Months that only have data in the previous year still belong in the comparison (current = 0).
+  const currentKeys = new Set(current.map(m => m.month.slice(5)))
+  const previousOnly = previous.filter(m => !currentKeys.has(m.month.slice(5)))
+    .map(m => ({ ...m, revenue: 0, expenses: 0, netProfit: 0 }))
+  const months = [...current, ...previousOnly].sort((a, b) => a.month.slice(5).localeCompare(b.month.slice(5)))
+  return months.map(m => {
     const p = prevMap.get(m.month.slice(5))
     const prevRevenue = p?.revenue ?? 0
     const prevExpenses = p?.expenses ?? 0
     const prevNetProfit = p?.netProfit ?? 0
     return {
-      label: m.label,
+      label: m.label.split(' ')[0],
       currentRevenue: m.revenue,
       prevRevenue,
       revenueChange: m.revenue - prevRevenue,
-      revenueChangePct: prevRevenue > 0 ? ((m.revenue - prevRevenue) / prevRevenue) * 100 : 0,
+      revenueChangePct: prevRevenue > 0 ? ((m.revenue - prevRevenue) / prevRevenue) * 100 : null,
       currentExpenses: m.expenses,
       prevExpenses,
       expensesChange: m.expenses - prevExpenses,
       currentNetProfit: m.netProfit,
       prevNetProfit,
       netProfitChange: m.netProfit - prevNetProfit,
-      netProfitChangePct: prevNetProfit !== 0 ? ((m.netProfit - prevNetProfit) / Math.abs(prevNetProfit)) * 100 : 0,
+      netProfitChangePct: prevNetProfit !== 0 ? ((m.netProfit - prevNetProfit) / Math.abs(prevNetProfit)) * 100 : null,
     }
   })
 }
@@ -271,15 +277,15 @@ export function monthColumns(from: Date, to: Date): MonthColumn[] {
 // an account that nets to zero over the whole period still shows if any single month moved.
 export function calcAccountsByMonth(entries: JournalLine[], type: AccountType, months: string[]): { name: string; code: number; amounts: number[]; total: number }[] {
   const index = new Map(months.map((m, i) => [m, i]))
-  const map = new Map<string, { name: string; code: number; amounts: number[]; total: number }>()
+  const map = new Map<number, { name: string; code: number; amounts: number[]; total: number }>()
   for (const e of entries) {
     const i = index.get(monthKey(e.entryDate))
     if (e.accountType !== type || i === undefined) continue
-    const row = map.get(e.accountName) ?? { name: e.accountName, code: e.accountCode, amounts: months.map(() => 0), total: 0 }
+    const row = map.get(e.accountCode) ?? { name: e.accountName, code: e.accountCode, amounts: months.map(() => 0), total: 0 }
     const amount = netMovement(type, e.debit, e.credit)
     row.amounts[i] += amount
     row.total += amount
-    map.set(e.accountName, row)
+    map.set(e.accountCode, row)
   }
   return Array.from(map.values())
     .filter(r => r.amounts.some(a => Math.abs(a) > 0.005))

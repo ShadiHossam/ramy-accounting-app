@@ -1,5 +1,5 @@
 'use client'
-import { useMemo, useState, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useMemo, useState, useRef, useSyncExternalStore } from 'react'
 import AppShell from '@/components/layout/AppShell'
 import { useFinancialStore } from '@/store/financial-store'
 import { calcExpensesByCategory, calcRevenueBySource, filterByPeriod, formatCurrency } from '@/lib/financial-engine'
@@ -70,15 +70,10 @@ export default function BudgetingPage() {
   const totalActualRev = revSources.reduce((s, r) => s + r.amount, 0)
   const totalActualExp = expCats.reduce((s, e) => s + e.amount, 0)
 
-  const getActual = (row: BudgetRow) => {
-    if (row.type === 'revenue') {
-      const src = revSources.find(r => r.name === row.category)
-      return src?.amount ?? 0
-    } else {
-      const cat = expCats.find(e => e.name === row.category)
-      return cat?.amount ?? 0
-    }
-  }
+  // Budget rows are matched by name, so accounts sharing that name are added together.
+  const getActual = useCallback((row: BudgetRow) =>
+    (row.type === 'revenue' ? revSources : expCats).filter(a => a.name === row.category).reduce((t, a) => t + a.amount, 0),
+    [revSources, expCats])
 
   const addRow = () => {
     if (!newLabel.trim() || !newAmount) return
@@ -91,9 +86,7 @@ export default function BudgetingPage() {
     data: [
       ['النوع', 'البند', 'المستهدف', 'الفعلي', 'الفرق', 'نسبة الإنجاز'],
       ...budgets.map(row => {
-        const actual = row.type === 'revenue'
-          ? (revSources.find(r => r.name === row.category)?.amount ?? 0)
-          : (expCats.find(e => e.name === row.category)?.amount ?? 0)
+        const actual = getActual(row)
         const diff = actual - row.budgetAmount
         const pct = row.budgetAmount > 0 ? (actual / row.budgetAmount) * 100 : 0
         return [row.type === 'revenue' ? 'إيراد' : 'مصروف', row.category, row.budgetAmount, actual, diff, `${pct.toFixed(1)}%`]
@@ -102,7 +95,7 @@ export default function BudgetingPage() {
       ['إجمالي الإيرادات المستهدفة', totalBudgetRev, '', totalActualRev, totalActualRev - totalBudgetRev, ''],
       ['إجمالي المصروفات المستهدفة', totalBudgetExp, '', totalActualExp, totalActualExp - totalBudgetExp, ''],
     ] as (string | number | null)[][]
-  }], [budgets, revSources, expCats, totalBudgetRev, totalBudgetExp, totalActualRev, totalActualExp])
+  }], [budgets, getActual, totalBudgetRev, totalBudgetExp, totalActualRev, totalActualExp])
 
   return (
     <AppShell title="الميزانية التقديرية">
@@ -142,9 +135,7 @@ export default function BudgetingPage() {
             <ResponsiveContainer width="100%" height={260}>
               <BarChart
                 data={budgets.map(row => {
-                  const actual = row.type === 'revenue'
-                    ? (revSources.find(r => r.name === row.category)?.amount ?? 0)
-                    : (expCats.find(e => e.name === row.category)?.amount ?? 0)
+                  const actual = getActual(row)
                   return { label: row.category.length > 12 ? row.category.slice(0, 12) + '…' : row.category, budget: row.budgetAmount, actual, type: row.type }
                 })}
                 barCategoryGap="30%"
@@ -214,7 +205,7 @@ export default function BudgetingPage() {
                         <td className="py-2.5 text-left text-gray-700">{formatCurrency(row.budgetAmount)}</td>
                         <td className="py-2.5 text-left text-gray-900 font-medium">{formatCurrency(actual)}</td>
                         <td className="py-2.5 text-left">
-                          <span className={cn('text-sm font-medium', diff >= 0 ? 'text-emerald-600' : 'text-red-500')}>
+                          <span className={cn('text-sm font-medium', isGood ? 'text-emerald-600' : 'text-red-500')}>
                             {diff >= 0 ? '+' : ''}{formatCurrency(diff)}
                           </span>
                         </td>

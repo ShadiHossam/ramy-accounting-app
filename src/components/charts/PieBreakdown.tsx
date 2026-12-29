@@ -10,7 +10,11 @@ interface Props {
 }
 
 export default function PieBreakdown({ data }: Props) {
-  const top = data.slice(0, 8)
+  // A pie can't show negative slices, and dropping everything past the 8th would make the
+  // percentages add up to 100% of the wrong total — so the rest is grouped into one slice.
+  const positive = data.filter(d => d.amount > 0)
+  const rest = positive.slice(8).reduce((s, d) => s + d.amount, 0)
+  const top = [...positive.slice(0, 8).map(d => ({ name: d.name, amount: d.amount })), ...(rest > 0 ? [{ name: 'باقي البنود', amount: rest }] : [])]
 
   if (top.length === 0) return (
     <div className="h-64 flex items-center justify-center text-gray-400">لا توجد بيانات</div>

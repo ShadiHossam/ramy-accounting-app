@@ -44,11 +44,12 @@ async function writeSyncStatus(s: SyncStatus) {
   await fs.writeFile(statusFile(), JSON.stringify(s, null, 2))
 }
 
-// Called after "delete all data", so the status no longer describes data that's gone.
-export async function forgetSyncedData() {
+// Called after "delete all data" or a manual upload, so the header no longer claims the stored data
+// is the sheet's as of some date.
+export async function forgetSyncedData(message: string) {
   const prev = await readSyncStatus()
   if (prev.lastSyncedAt === null) return
-  await writeSyncStatus({ ...prev, dataHash: null, accountCount: 0, entryCount: 0, warnings: [], message: 'تم حذف كل البيانات من السيستم' })
+  await writeSyncStatus({ ...prev, ok: true, lastSyncedAt: null, asOf: null, dataHash: null, accountCount: 0, entryCount: 0, warnings: [], message })
 }
 
 export const AS_OF_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -103,11 +104,13 @@ async function runSync(asOf: string | null): Promise<SyncStatus> {
     entries = parsed.entries.filter(e => e.docType === OPENING_BALANCE_DOC_TYPE || e.entryDate <= cutoff)
     if (entries.length === parsed.openingLines) return fail(`لا توجد قيود في الشيت حتى ${asOf}`)
   }
-  // Warnings only for entries that were actually imported.
+  // Leave out warnings about entries cut off by the date. An entry whose lines were ALL skipped as
+  // invalid never made it into parsed.entries, so its date is unknown — its warning must still show.
+  const parsedNumbers = new Set(parsed.entries.map(e => e.entryNumber))
   const kept = new Set(entries.filter(e => e.docType !== OPENING_BALANCE_DOC_TYPE).map(e => e.entryNumber))
   const warnings = parsed.errors.filter(w => {
     const n = w.match(/القيد رقم (\d+)/)?.[1]
-    return !n || kept.has(Number(n))
+    return !n || kept.has(Number(n)) || !parsedNumbers.has(Number(n))
   })
 
   const { accountCount, entryCount } = await replaceLedger(parsed.accounts, entries, parsed.openingLines > 0)

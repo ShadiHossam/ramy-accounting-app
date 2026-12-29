@@ -35,6 +35,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { accountCount, entryCount } = await replaceLedger(body.accounts, body.entries, body.replaceOpeningBalance)
+  await forgetSyncedData('البيانات الحالية من ملف مرفوع يدوياً، وليست من آخر سحب')
 
   return NextResponse.json({ accountCount, entryCount })
 }
@@ -44,6 +45,6 @@ export async function DELETE() {
     prisma.journalLine.deleteMany(),
     prisma.account.deleteMany(),
   ])
-  await forgetSyncedData()
+  await forgetSyncedData('تم حذف كل البيانات من السيستم')
   return NextResponse.json({ success: true })
 }

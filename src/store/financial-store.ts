@@ -46,7 +46,7 @@ export const useFinancialStore = create<FinancialStore>()(
           }
           const parsedEntries = entries.map(e => ({ ...e, entryDate: new Date(e.entryDate), postingDate: new Date(e.postingDate) }))
           const period = parsedEntries.length > 0 ? allTimePeriod(parsedEntries) : defaultPeriod
-          set({ accounts, entries: parsedEntries, period, dbLoaded: true })
+          set({ accounts, entries: parsedEntries, period, insights: null, dbLoaded: true }) // a report on the old data is stale
         } catch (err) {
           // Leave dbLoaded false so AppShell retries loadFromDB the next time it mounts
           // (e.g. navigating to another page), instead of permanently showing "no data".

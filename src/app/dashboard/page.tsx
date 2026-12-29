@@ -43,7 +43,7 @@ export default function DashboardPage() {
     })
       .then(r => r.json())
       .then(data => {
-        if (data.insights) setInsights({ ...data.insights, generatedAt: new Date() })
+        if (data.insights) setInsights({ ...data.insights, generatedAt: new Date(), forPeriod: period.label })
         else setInsightsError(data.error || 'تعذر توليد تقرير الذكاء الاصطناعي.')
       })
       .catch(() => setInsightsError('تعذر الاتصال بخدمة الذكاء الاصطناعي. تحقق من اتصال الإنترنت.'))
@@ -111,7 +111,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Smart Insights */}
-        <SmartInsightsPanel insights={insights} loading={insightsLoadingState} error={insightsError} onRefresh={() => {
+        <SmartInsightsPanel insights={insights} periodLabel={period.label} loading={insightsLoadingState} error={insightsError} onRefresh={() => {
           setInsights(null)
           loadInsights()
         }} />
@@ -176,8 +176,9 @@ export default function DashboardPage() {
   )
 }
 
-function SmartInsightsPanel({ insights, loading, error, onRefresh }: {
+function SmartInsightsPanel({ insights, periodLabel, loading, error, onRefresh }: {
   insights: SmartInsights | null
+  periodLabel: string
   loading: boolean
   error: string | null
   onRefresh: () => void
@@ -219,6 +220,11 @@ function SmartInsightsPanel({ insights, loading, error, onRefresh }: {
           <RefreshCw className="w-4 h-4" />
         </button>
       </div>
+
+      <p className="text-slate-400 text-xs mb-3">
+        عن فترة: {insights.forPeriod}
+        {insights.forPeriod !== periodLabel && <button onClick={onRefresh} className="text-amber-300 underline mr-2">الفترة المختارة اتغيرت — حدّث التقرير</button>}
+      </p>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {insights.problems.length > 0 && (

@@ -11,6 +11,13 @@ import CodeBadge from '@/components/ui/CodeBadge'
 import MonthlyStatementTable, { StatementRow } from '@/components/ui/MonthlyStatementTable'
 import StatementViewToggle, { StatementView } from '@/components/ui/StatementViewToggle'
 
+const pctOf = (amount: number, revenue: number) => revenue > 0 ? amount / revenue * 100 : null
+const fmtPct = (p: number | null) => p === null ? '—' : `${p.toFixed(1)}%`
+
+function Share({ amount, revenue }: { amount: number; revenue: number }) {
+  return <bdi className="inline-block w-16 text-left text-xs font-normal text-gray-500 tabular-nums">{fmtPct(pctOf(amount, revenue))}</bdi>
+}
+
 export default function IncomeStatementPage() {
   const { entries, period } = useFinancialStore()
   const filtered = useMemo(() => filterByPeriod(entries, period), [entries, period])
@@ -37,15 +44,17 @@ export default function IncomeStatementPage() {
     const revTotals = sum(rev)
     const expTotals = sum(exp)
     const net = revTotals.map((r, i) => r - expTotals[i])
+    // Every figure as a share of total revenue in the same column (month against month, total against total).
+    const share = (values: number[]) => ({ values, percents: values.map((v, i) => pctOf(v, revTotals[i])) })
     const rows: StatementRow[] = [
       { key: 'rev', label: 'الإيرادات', kind: 'heading', values: [] },
-      ...rev.map(r => ({ key: `r-${r.code}`, label: r.name, code: r.code, values: [...r.amounts, r.total], tone: 'income' as const })),
-      { key: 'rev-total', label: 'إجمالي الإيرادات', kind: 'total', values: revTotals, tone: 'income' },
+      ...rev.map(r => ({ key: `r-${r.code}`, label: r.name, code: r.code, ...share([...r.amounts, r.total]), tone: 'income' as const })),
+      { key: 'rev-total', label: 'إجمالي الإيرادات', kind: 'total', ...share(revTotals), tone: 'income' },
       { key: 'exp', label: 'المصروفات', kind: 'heading', values: [] },
-      ...exp.map(r => ({ key: `e-${r.code}`, label: r.name, code: r.code, values: [...r.amounts, r.total], tone: 'expense' as const })),
-      { key: 'exp-total', label: 'إجمالي المصروفات', kind: 'total', values: expTotals, tone: 'expense' },
-      { key: 'net', label: 'صافي الربح', kind: 'grand', values: net, tone: 'income' },
-      { key: 'margin', label: 'هامش صافي الربح', values: net.map((n, i) => revTotals[i] > 0 ? n / revTotals[i] * 100 : null), format: n => `${n.toFixed(1)}%` },
+      ...exp.map(r => ({ key: `e-${r.code}`, label: r.name, code: r.code, ...share([...r.amounts, r.total]), tone: 'expense' as const })),
+      { key: 'exp-total', label: 'إجمالي المصروفات', kind: 'total', ...share(expTotals), tone: 'expense' },
+      { key: 'net', label: 'صافي الربح', kind: 'grand', ...share(net), tone: 'income' },
+      { key: 'margin', label: 'هامش صافي الربح', values: net.map((n, i) => pctOf(n, revTotals[i])), format: n => `${n.toFixed(1)}%` },
     ]
     return { months, rows }
   }, [filtered])
@@ -63,13 +72,13 @@ export default function IncomeStatementPage() {
       data: [
         ['قائمة الدخل', period.label],
         [],
-        ['الإيرادات حسب الحساب', ''],
-        ...revSources.map(r => [r.code ? `${r.code} - ${r.name}` : r.name, r.amount]),
-        ['إجمالي الإيرادات', s.totalRevenue],
+        ['الإيرادات حسب الحساب', '', '% من الإيراد'],
+        ...revSources.map(r => [r.code ? `${r.code} - ${r.name}` : r.name, r.amount, fmtPct(pctOf(r.amount, s.totalRevenue))]),
+        ['إجمالي الإيرادات', s.totalRevenue, fmtPct(pctOf(s.totalRevenue, s.totalRevenue))],
         [],
-        ['المصروفات حسب الحساب', ''],
-        ...expCats.map(e => [e.code ? `${e.code} - ${e.name}` : e.name, e.amount]),
-        ['إجمالي المصروفات', s.totalExpenses],
+        ['المصروفات حسب الحساب', '', '% من الإيراد'],
+        ...expCats.map(e => [e.code ? `${e.code} - ${e.name}` : e.name, e.amount, fmtPct(pctOf(e.amount, s.totalRevenue))]),
+        ['إجمالي المصروفات', s.totalExpenses, fmtPct(pctOf(s.totalExpenses, s.totalRevenue))],
         [],
         ['صافي الربح', s.netProfit],
         ['هامش صافي الربح', `${s.netMargin.toFixed(1)}%`],
@@ -78,10 +87,10 @@ export default function IncomeStatementPage() {
     {
       name: 'شهر جنب شهر',
       data: [
-        ['الحساب', ...monthHeaders],
+        ['الحساب', ...monthHeaders.flatMap(h => [h, '% من الإيراد'])],
         ...rows.map(r => [
           r.code ? `${r.code} - ${r.label}` : r.label,
-          ...r.values.map(v => v !== null && r.format ? r.format(v) : v),
+          ...r.values.flatMap((v, i) => [v !== null && r.format ? r.format(v) : v, r.percents ? fmtPct(r.percents[i]) : null]),
         ]),
       ] as (string | number | null)[][]
     },
@@ -119,7 +128,7 @@ export default function IncomeStatementPage() {
                 <p className="text-xs text-gray-500 mb-2 print:hidden">الفترة المختارة فيها شهر واحد — اختر سنة أو كل الفترات لعرض الشهور جنب بعضها</p>
               )}
               {months.length > 0
-                ? <MonthlyStatementTable labelHeader="المبالغ بالجنيه" columns={monthHeaders} rows={rows} />
+                ? <MonthlyStatementTable labelHeader="المبالغ بالجنيه · النسبة من إجمالي إيراد العمود" columns={monthHeaders} rows={rows} />
                 : <p className="text-sm text-gray-500 py-8 text-center">لا توجد إيرادات أو مصروفات في الفترة المختارة</p>}
             </>
           ) : <>
@@ -130,12 +139,12 @@ export default function IncomeStatementPage() {
               {revSources.map((r, i) => (
                 <div key={i} className="flex justify-between items-center py-2 pr-2">
                   <span className="text-sm text-gray-600"><CodeBadge code={r.code} />{r.name}</span>
-                  <span className="text-sm font-medium text-emerald-600">{formatCurrency(r.amount)}</span>
+                  <span className="text-sm font-medium text-emerald-600">{formatCurrency(r.amount)}<Share amount={r.amount} revenue={s.totalRevenue} /></span>
                 </div>
               ))}
               <div className="flex justify-between items-center py-3 border-t border-gray-200 mt-1">
                 <span className="text-sm font-bold text-gray-900">إجمالي الإيرادات</span>
-                <span className="text-sm font-bold text-emerald-700">{formatCurrency(s.totalRevenue)}</span>
+                <span className="text-sm font-bold text-emerald-700">{formatCurrency(s.totalRevenue)}<Share amount={s.totalRevenue} revenue={s.totalRevenue} /></span>
               </div>
             </div>
           </div>
@@ -147,12 +156,12 @@ export default function IncomeStatementPage() {
               {expCats.map((e, i) => (
                 <div key={i} className="flex justify-between items-center py-2 pr-2">
                   <span className="text-sm text-gray-600"><CodeBadge code={e.code} />{e.name}</span>
-                  <span className="text-sm font-medium text-red-500">({formatCurrency(e.amount)})</span>
+                  <span className="text-sm font-medium text-red-500">({formatCurrency(e.amount)})<Share amount={e.amount} revenue={s.totalRevenue} /></span>
                 </div>
               ))}
               <div className="flex justify-between items-center py-3 border-t border-gray-200 mt-1">
                 <span className="text-sm font-bold text-gray-900">إجمالي المصروفات</span>
-                <span className="text-sm font-bold text-red-600">({formatCurrency(s.totalExpenses)})</span>
+                <span className="text-sm font-bold text-red-600">({formatCurrency(s.totalExpenses)})<Share amount={s.totalExpenses} revenue={s.totalRevenue} /></span>
               </div>
             </div>
           </div>

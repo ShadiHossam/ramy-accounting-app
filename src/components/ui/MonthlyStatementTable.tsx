@@ -8,6 +8,8 @@ export interface StatementRow {
   code?: string | number | null
   // null = no figure for that column (e.g. a margin with no revenue)
   values: (number | null)[]
+  // Shown small under each value, e.g. its share of that column's revenue
+  percents?: (number | null)[]
   kind?: 'line' | 'heading' | 'total' | 'grand'
   indent?: number
   format?: (n: number) => string
@@ -41,6 +43,7 @@ export default function MonthlyStatementTable({ labelHeader, columns, rows }: { 
                   <td key={i} className={cn('py-2 px-3 print:px-1 text-left whitespace-nowrap tabular-nums', bold ? 'font-bold' : 'font-medium',
                     v !== null && v < 0 ? 'text-red-600' : row.tone === 'income' ? 'text-emerald-700' : row.tone === 'expense' ? 'text-red-500' : 'text-gray-900')}>
                     {v === null ? '—' : <bdi>{(row.format ?? formatNumber)(v)}</bdi>}
+                    {row.percents?.[i] != null && <bdi className="block text-[11px] print:text-[8px] font-normal text-gray-500">{row.percents[i]!.toFixed(1)}%</bdi>}
                   </td>
                 ))}
               </tr>

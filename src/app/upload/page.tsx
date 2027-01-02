@@ -68,7 +68,7 @@ export default function UploadPage() {
   const journalSource = journalFile ?? (journalLink.trim() || null)
   const openingSource = openingFile ?? (openingLink.trim() || null)
 
-  const process = useCallback(async () => {
+  const processFiles = useCallback(async () => {
     if (!journalSource) return
     setState('parsing')
     setErrors([])
@@ -255,7 +255,7 @@ export default function UploadPage() {
               لاستخدام شيت جوجل: من الشيت اضغط «مشاركة» ← «أي شخص لديه الرابط» (عارض)، ثم انسخ الرابط هنا. الملف المرفق له الأولوية على الرابط.
             </p>
 
-            <button onClick={process} disabled={!journalSource}
+            <button onClick={processFiles} disabled={!journalSource}
               className="w-full py-3 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed text-white transition-colors">
               رفع ومعالجة الملفات
             </button>
